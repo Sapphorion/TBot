@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en-ZA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TBot — school meeting assistant (demo)</title>
+<meta name="description" content="TBot demo: an AI meeting assistant for schools: transcribe meetings and get decisions, action items, learner concerns, policy flags and draft minutes.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: formal, calm, trustworthy — a school's official record, not a gadget.
+   IDEA: the school minute book / register, ruled entries, a stamped "Analysed" record.
+   PICTURE: the working tool itself — capture page left, analysed record right.
+   COLOUR and TYPE: blazer maroon field, white paper, teal accent for actions; Archivo + Public Sans.
+   LAYOUT: maroon header band with tabs; two columns that stack under 900px. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#15121a);--paper:light-dark(#faf7f8,#1d1922);--ink:light-dark(#1b1a20,#ece8ee);--mute:light-dark(#5e5a66,#a9a3b0);--rule:light-dark(#e6dfe3,#332c38);--m:light-dark(#6d1b3b,#5a1631);--m2:light-dark(#f5e8ee,#2a1a22);--t:light-dark(#0c6f78,#4cc3cc);--warn:light-dark(#a3360f,#ff9a6b);--hi:light-dark(#fff1e8,#33201a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Public Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Archivo,system-ui,sans-serif;line-height:1.1;margin:0;text-wrap:balance}
+button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;border-radius:10px;border:1px solid var(--rule);background:var(--bg);padding:0 16px;cursor:pointer;font-weight:600}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--t);outline-offset:2px}
+button.pri{background:var(--m);color:#fff;border-color:var(--m)}button.acc{background:var(--t);color:#fff;border-color:var(--t)}
+button[disabled]{opacity:.5;cursor:default}
+.scroll,pre{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0!important;padding:3px 0!important;padding-inline-start:8em!important;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute);font-size:12px}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+header{background:var(--m);color:#fff;padding:22px max(5vw,16px) 0}
+header .in{max-width:1240px;margin:0 auto}
+header h1{font-size:clamp(26px,4vw,40px)}
+header p{margin:6px 0 18px;opacity:.85;max-width:60ch}
+nav{display:flex;gap:4px;flex-wrap:wrap}
+nav button{background:transparent;color:#fff;border:0;border-radius:10px 10px 0 0;opacity:.8}
+nav button[aria-selected=true]{background:var(--bg);color:var(--ink);opacity:1}
+</style>
+<header><div class="in">
+  <h1>TBot</h1>
+  <p>Record or paste a meeting, then get decisions, actions, learner concerns, policy flags and draft minutes. <span class="demo">Demo version</span></p>
+  <nav role="tablist">
+    <button role="tab" data-v="new" aria-selected="true">New meeting</button>
+    <button role="tab" data-v="saved" aria-selected="false">Saved meetings <span id="nSaved"></span></button>
+    <button role="tab" data-v="track" aria-selected="false">Action tracker <span id="nOpen"></span></button>
+    <button role="tab" data-v="mark" aria-selected="false">Mark speakers</button>
+  </nav>
+</div></header>
+
+<style>
+main{max-width:1240px;margin:0 auto;padding:clamp(20px,3vw,40px) max(5vw,16px)}
+.view[hidden]{display:none}
+.grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:28px;align-items:start}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--paper);border:1px solid var(--rule);border-radius:14px;padding:20px}
+label{display:block;font-size:14px;font-weight:600;margin:12px 0 4px}
+input,select,textarea{width:100%;border:1px solid var(--rule);border-radius:10px;background:var(--bg);padding:10px 12px}
+textarea{min-height:300px;resize:vertical;line-height:1.5;background:repeating-linear-gradient(var(--bg) 0 23px,var(--rule) 23px 24px);background-attachment:local;padding-top:2px}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.chip{min-height:36px;padding:0 12px;border-radius:99px;font-size:14px;font-weight:500}
+.hint{font-size:13px;color:var(--mute);margin:6px 0 0}
+.chip[aria-pressed=true]{background:var(--t);color:#fff;border-color:var(--t)}
+#mic.on{background:var(--warn);border-color:var(--warn);color:#fff}
+.chk{display:flex;gap:8px;align-items:center;font-weight:500;margin-top:12px}.chk input{width:22px;height:22px}
+#partial{font-style:italic;color:var(--mute);font-size:14px;min-height:1.4em}
+</style>
+<main>
+<section class="view" id="v-new">
+ <div class="grid">
+  <div class="card">
+   <h2 style="font-size:22px">Capture</h2>
+   <label for="mType">Meeting type</label>
+   <select id="mType"><option>Trustee / board</option><option>Management</option><option>Staff</option><option>Parent</option></select>
+   <div class="row2">
+    <div><label for="mTitle">Title</label><input id="mTitle" placeholder="e.g. Term 1 planning"></div>
+    <div><label for="mDate">Date</label><input id="mDate" type="date"></div>
+   </div>
+   <label for="mPeople">Attendees (comma separated)</label>
+   <input id="mPeople" placeholder="e.g. Principal, Deputy, Ms Naidoo">
+   <div class="chips" id="spk"></div>
+   <p class="hint" id="spkHint" hidden>Tap a name while recording to mark who is speaking.</p>
+   <div class="bar"><button id="live">Let someone else mark speakers</button></div>
+   <div id="liveInfo" class="live" hidden></div>
+   <label for="tx">Transcript</label>
+   <textarea id="tx" placeholder="Paste a transcript here, type notes, or press Record."></textarea>
+   <div id="partial" aria-live="polite"></div>
+   <div class="bar">
+    <button id="mic" hidden>● Record</button>
+    <button id="demo">Load sample meeting</button>
+    <button id="clr">Clear</button>
+    <span class="hint" id="wc"></span>
+   </div>
+   <p class="hint" id="micHint">Live transcription works in Chrome, Edge or Safari. In other browsers, paste a transcript or use your keyboard's mic.</p>
+   <label class="chk"><input type="checkbox" id="anon" checked> Use learner initials only in the analysis</label>
+   <div class="bar"><button class="pri" id="go" style="flex:1">Analyse meeting</button></div>
+   <p class="hint">Tell everyone present that the meeting is being recorded and analysed (POPIA).</p>
+  </div>
+  <div id="out"></div>
+ </div>
+</section>
+
+<style>
+.empty{border:2px dashed var(--rule);border-radius:14px;padding:40px 24px;text-align:center;color:var(--mute)}
+.rec{border:1px solid var(--rule);border-radius:14px;overflow:hidden}
+.rec>.hd{background:var(--m2);padding:18px 20px;display:flex;gap:12px;justify-content:space-between;align-items:start;flex-wrap:wrap}
+.rec>.hd h2{font-size:24px}.rec>.hd p{margin:4px 0 0;color:var(--mute);font-size:14px}
+.stamp{border:2px solid var(--m);color:var(--m);font:700 13px Archivo;padding:4px 10px;border-radius:6px;transform:rotate(-3deg)}
+:root[data-theme=dark] .stamp{color:#e9a6c0;border-color:#e9a6c0}
+.sec{padding:18px 20px;border-top:1px solid var(--rule)}
+.sec h3{font-size:18px;display:flex;gap:8px;align-items:center;margin-bottom:8px}
+.n{font:600 12px "Public Sans";background:var(--rule);border-radius:99px;padding:2px 8px}
+.sec ul{margin:0;padding-left:20px}.sec li{margin:4px 0}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-size:13px;color:var(--mute);font-weight:600;border-bottom:1px solid var(--rule);padding:6px 8px}
+td{border-bottom:1px solid var(--rule);padding:8px;vertical-align:top}
+.ev{font-size:13px;color:var(--mute);font-style:italic}
+.sev{font-size:12px;font-weight:700;padding:2px 8px;border-radius:99px;white-space:nowrap;background:var(--rule)}
+.sev.high{background:var(--warn);color:#fff}.sev.medium{background:var(--hi);color:var(--warn)}
+.flag{background:var(--hi);border-left:4px solid var(--warn);padding:10px 12px;border-radius:0 8px 8px 0;margin:8px 0}
+pre.min{white-space:pre-wrap;font:15px/1.6 "Public Sans";background:var(--bg);border:1px solid var(--rule);border-radius:10px;padding:16px;margin:0}
+.prog{padding:24px;color:var(--mute)}.prog pre{white-space:pre-wrap;font-size:12px;max-height:200px;overflow:auto}
+.err{color:var(--warn);font-weight:600}
+</style>
+
+<section class="view" id="v-saved" hidden>
+ <h2 style="font-size:28px;margin-bottom:16px">Saved meetings</h2>
+ <input id="q" placeholder="Search meetings, people, decisions…" style="max-width:480px">
+ <div id="list" style="margin-top:16px"></div>
+ <div id="savedOut" style="margin-top:24px"></div>
+</section>
+
+<style>
+.mt{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;padding:14px 0;border-bottom:1px solid var(--rule)}
+.mt b{font-family:Archivo}.mt span{color:var(--mute);font-size:14px}
+.done td{opacity:.55;text-decoration:line-through}
+.tk input{width:24px;height:24px}
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+</style>
+<section class="view" id="v-track" hidden>
+ <h2 style="font-size:28px;margin-bottom:6px">Action tracker</h2>
+ <p class="hint" style="margin-bottom:16px">Every action item from saved meetings. Tick them off as they're done. Overdue items show first.</p>
+ <div class="filters"><select id="fOwner" style="max-width:260px"><option value="">All owners</option></select><label class="chk" style="margin:0"><input type="checkbox" id="fDone"> Show completed</label></div>
+ <div class="scroll"><table class="stack" id="tt"><thead><tr><th></th><th>Action</th><th>Owner</th><th>Due</th><th>Meeting</th></tr></thead><tbody></tbody></table></div>
+ <p class="hint" id="dbHint"></p>
+</section>
+
+<style>
+.live{background:var(--m2);border-radius:10px;padding:12px 14px;margin-top:10px;font-size:15px}
+.live b.code{font:700 28px Archivo;letter-spacing:.08em;color:var(--m)}
+:root[data-theme=dark] .live b.code{color:#e9a6c0}
+.big{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:16px}
+.big button{min-height:76px;font-size:18px;border-width:2px}
+.demo{display:inline-block;background:#fff;color:var(--m);font:700 12px Archivo;padding:2px 8px;border-radius:99px;margin-left:6px;vertical-align:2px}
+.big button[aria-pressed=true]{background:var(--t);color:#fff;border-color:var(--t)}
+</style>
+<section class="view" id="v-mark" hidden>
+ <h2 style="font-size:28px;margin-bottom:6px">Mark speakers</h2>
+ <p class="hint" style="margin-bottom:16px">In the pilot, a second staff member opens this screen on their phone and enters the 4-digit code shown on the recording laptop. Tapping a name labels the transcript on the laptop. This demo shows what the helper sees.</p>
+ <div class="bar"><input id="code" inputmode="numeric" maxlength="4" value="4821" aria-label="Code" style="max-width:180px" disabled><button class="pri" disabled>Join</button></div>
+ <p class="hint">Preview: connected to “Weekly management meeting”. Tap whoever starts speaking.</p>
+ <div id="mBtns" class="big"></div>
+</section>
+</main>
+
+
+<style>
+footer{max-width:1240px;margin:0 auto;padding:24px max(5vw,16px) 40px;color:var(--mute);font-size:14px;border-top:1px solid var(--rule)}
+.note{background:var(--hi);border-radius:10px;padding:10px 14px;margin-bottom:12px;font-size:14px}
+</style>
+<footer>Demo for Brylin's trustees. The analysis shown is a prepared example; live AI analysis is switched on in the pilot. Anything you type or record here stays in this browser.</footer>
+
+<script>
+{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+
+const SAMPLE=`Sample meeting — invented for demonstration.
+Principal: Morning everyone. First item, the Grade 9 maths results. The average dropped to 48 percent this term.
+Head of Academics: Yes, and it's mostly two classes. I want to run Saturday catch-up sessions from the 24th of January, two hours each.
+Deputy Principal: Who pays the teachers for Saturdays though? We can't just ask them to come in for free again. Last time there were complaints.
+Principal: Fair point. Let's say the Head of Academics drafts a costing and we take it to the trustees before we commit.
+Head of Academics: I'll have the costing ready by the 17th of January.
+Principal: Agreed. Next, learners of concern.
+Deputy Principal: Thabo Mokoena in Grade 8 has missed eleven days this term and he falls asleep in class. His mom isn't answering calls.
+Head of Academics: And Lerato in 10B, her English teacher thinks she might be dyslexic. Her reading is far below her oral work.
+Principal: For Lerato, start the SNA1 and let her parents know. For Thabo, Deputy, please arrange a home visit or get the social worker involved if we still can't reach mom by Friday.
+Deputy Principal: Will do.
+Administrator: Quick one. Teachers have been sharing class lists with learner ID numbers and medical info in the staff WhatsApp group.
+Principal: That has to stop. Administrator, send a note to all staff today and we'll discuss a proper system next week.
+Deputy Principal: We still haven't decided on the new aftercare provider. The quotes came in but nobody has compared them.
+Principal: Let's leave that for next week then. Meeting closed.`;
+
+const DEMO={id:'demo1',type:'Management',title:'Weekly management meeting (sample)',date:'2027-01-13',people:'Principal, Deputy Principal, Head of Academics, Administrator',demo:true,a:{
+summary:'Management reviewed the drop in Grade 9 maths results to a 48% average, concentrated in two classes, and agreed to cost Saturday catch-up classes before asking the trustees. Two learners of concern were discussed: one Grade 8 learner with high absence and fatigue whose parent cannot be reached, and one Grade 10 learner with a possible reading barrier. A POPIA risk was raised about learner ID numbers and medical information being shared on the staff WhatsApp group. The choice of aftercare provider was deferred.',
+decisions:[
+{decision:'Saturday maths catch-up classes will be costed and taken to the trustees before the school commits.',by:'Principal',evidence:'we take it to the trustees before we commit'},
+{decision:'Start the SIAS process (SNA1) for L. and inform her parents.',by:'Principal',evidence:'start the SNA1 and let her parents know'},
+{decision:'Staff must stop sharing learner ID numbers and medical information on WhatsApp.',by:'Principal',evidence:'That has to stop.'},
+{decision:'Aftercare provider decision deferred to next week.',by:'Principal',evidence:'leave that for next week'}],
+actions:[
+{task:'Draft costing for Saturday Grade 9 maths catch-up classes, including teacher pay',owner:'Head of Academics',due:'2027-01-17',priority:'high',done:false},
+{task:'Arrange a home visit for T.M., or involve the social worker if the parent is still unreachable',owner:'Deputy Principal',due:'2027-01-15',priority:'high',done:false},
+{task:'Open SNA1 for L. (10B) and notify her parents',owner:'Head of Academics',due:'Not stated',priority:'medium',done:false},
+{task:'Send all staff a note to stop sharing learner personal information on WhatsApp',owner:'Administrator',due:'2027-01-13',priority:'high',done:false},
+{task:'Propose a secure system for sharing class lists and learner information',owner:'Not stated',due:'2027-01-20',priority:'medium',done:false},
+{task:'Compare the aftercare provider quotes',owner:'Not stated',due:'2027-01-20',priority:'low',done:false}],
+learner_concerns:[
+{learner:'T.M. (Grade 8)',category:'attendance',concern:'Missed eleven days this term, falls asleep in class, parent not answering calls.',severity:'high',follow_up:'Home visit or social worker referral by Friday. If neglect is suspected, report under Children\'s Act s110 without waiting.'},
+{learner:'L. (10B)',category:'barrier to learning / possible special need',concern:'Reading well below her oral ability; teacher suspects dyslexia.',severity:'medium',follow_up:'Complete SNA1, refer to the school-based support team, inform parents.'}],
+policy_flags:[
+{issue:'Learner ID numbers and medical information shared in a staff WhatsApp group',policy:'POPIA (special personal information of children)',severity:'high',recommendation:'Stop immediately, ask staff to delete the messages, and set up an access-controlled system for class lists. Record the incident with the information officer.'},
+{issue:'Possible expectation of unpaid Saturday work',policy:'BCEA / employment contracts',severity:'medium',recommendation:'Confirm overtime pay or time off in lieu before scheduling Saturday classes.'},
+{issue:'Learner absent eleven days with an unreachable parent',policy:'Children\'s Act s110; SA Schools Act attendance duties',severity:'high',recommendation:'Follow the school\'s absenteeism and safeguarding protocol and document every contact attempt.'}],
+unresolved:[
+{item:'Choice of aftercare provider',why:'Quotes received but not yet compared; no owner assigned.'},
+{item:'A secure system for sharing learner information',why:'Deferred to next week; no owner assigned.'},
+{item:'Whether Saturday classes go ahead',why:'Depends on the costing and trustee approval.'}],
+tone:{overall:'Constructive and decisive, with one point of strain about staff workload.',tensions:['The Deputy Principal pushed back on asking teachers to work Saturdays unpaid, citing earlier complaints.'],participation:'The Principal led and made most decisions; the Administrator spoke once.'},
+minutes:`MINUTES: WEEKLY MANAGEMENT MEETING
+Date: 13 January 2027
+Present: Principal (Chair), Deputy Principal, Head of Academics, Administrator
+
+1. Grade 9 Mathematics results
+The term average fell to 48%, mainly in two classes. The Head of Academics proposed two-hour Saturday catch-up sessions from 24 January. The Deputy Principal raised the question of paying staff for Saturday work.
+Resolved: The Head of Academics will prepare a costing by 17 January for submission to the trustees before any commitment is made.
+
+2. Learners of concern
+2.1 T.M. (Grade 8): eleven days absent and falling asleep in class; parent unreachable.
+Resolved: The Deputy Principal will arrange a home visit, or involve the social worker if the parent cannot be reached by Friday.
+2.2 L. (10B): reading attainment well below oral work; possible dyslexia.
+Resolved: SNA1 to be started and parents informed.
+
+3. Sharing of learner information
+Class lists with learner ID numbers and medical information have been shared on the staff WhatsApp group.
+Resolved: The practice must stop immediately. The Administrator will notify all staff today. A secure system will be discussed next week.
+
+4. Aftercare provider
+Quotes have been received but not compared. Deferred to next week.
+
+ACTIONS
+- Head of Academics: Saturday classes costing (17 Jan)
+- Deputy Principal: home visit / social worker for T.M. (by Friday)
+- Head of Academics: SNA1 for L.; notify parents
+- Administrator: staff note on WhatsApp sharing (today)
+
+Meeting closed.`}};
+
+let meetings=[];try{meetings=JSON.parse(store.get('bmaDemoMeetings')||'null')||[]}catch(e){}
+if(!meetings.some(m=>m.id==='demo1'))meetings.unshift(JSON.parse(JSON.stringify(DEMO)));
+const persist=()=>{store.set('bmaDemoMeetings',JSON.stringify(meetings));badges()};
+
+// tabs
+$$('nav button').forEach(b=>b.onclick=()=>show(b.dataset.v));
+function show(v){$$('nav button').forEach(b=>b.setAttribute('aria-selected',b.dataset.v===v));$$('.view').forEach(s=>s.hidden=s.id!=='v-'+v);if(v==='track')renderTrack();if(v==='saved')renderList();if(v==='mark')renderMark()}
+
+// draft
+const fields=['mType','mTitle','mDate','mPeople','tx'];
+let draft={};try{draft=JSON.parse(store.get('bmaDemoDraft')||'{}')}catch(e){}
+fields.forEach(f=>{if(draft[f])$('#'+f).value=draft[f];$('#'+f).addEventListener('input',saveDraft)});
+if(!$('#mDate').value)$('#mDate').value=today();
+function saveDraft(e){const o={};fields.forEach(f=>o[f]=$('#'+f).value);store.set('bmaDemoDraft',JSON.stringify(o));count();if(!e||e.target.id!=='tx')chips()}
+function count(){const w=$('#tx').value.trim().split(/\s+/).filter(Boolean).length;$('#wc').textContent=w?w.toLocaleString()+' words':''}
+const people=()=>$('#mPeople').value.split(',').map(s=>s.trim()).filter(Boolean);
+function chips(){$('#spk').innerHTML=people().map(p=>`<button class="chip" data-p="${esc(p)}">${esc(p)}</button>`).join('');$('#spkHint').hidden=!people().length}
+let curSpk='';
+function insertSpeaker(p){curSpk=p;const t=$('#tx');t.value=t.value.replace(/\s*$/,'')+(t.value.trim()?'\n':'')+p+': ';saveDraft();t.scrollTop=t.scrollHeight;$$('#spk .chip').forEach(c=>c.setAttribute('aria-pressed',c.dataset.p===p))}
+$('#spk').onclick=e=>{const b=e.target.closest('.chip');if(b)insertSpeaker(b.dataset.p)};
+count();chips();
+
+$('#clr').onclick=()=>{$('#tx').value='';$('#mTitle').value='';$('#out').innerHTML=emptyOut;saveDraft()};
+$('#demo').onclick=()=>{$('#mType').value='Management';$('#mTitle').value=DEMO.title;$('#mDate').value=DEMO.date;$('#mPeople').value=DEMO.people;$('#tx').value=SAMPLE;saveDraft()};
+$('#live').onclick=()=>{const b=$('#liveInfo');b.hidden=false;b.innerHTML='Code: <b class="code">4821</b><br>In the pilot, a second person enters this code on their phone under <b>Mark speakers</b> and taps whoever is speaking. <a href="#" id="seeMark">See the helper screen</a>';$('#seeMark').onclick=e=>{e.preventDefault();show('mark')}};
+
+// live transcription (browser speech recognition)
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null,recOn=false;
+if(SR){$('#mic').hidden=false;$('#micHint').textContent='Tap Record and speak. Your browser turns speech into text. Tap a name to mark who is speaking.'}
+function setMic(on){$('#mic').classList.toggle('on',on);$('#mic').textContent=on?'■ Stop recording':'● Record';if(!on)$('#partial').textContent=''}
+$('#mic').onclick=()=>{
+ if(recOn){recOn=false;try{rec.stop()}catch(e){}setMic(false);return}
+ rec=new SR();rec.lang='en-ZA';rec.continuous=true;rec.interimResults=true;
+ rec.onresult=e=>{let interim='';for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];if(r.isFinal){const t=$('#tx'),s=r[0].transcript.trim();if(s){t.value=t.value+(/[\s:]$/.test(t.value)||!t.value?'':' ')+s;saveDraft();t.scrollTop=t.scrollHeight}}else interim+=r[0].transcript}$('#partial').textContent=interim};
+ rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){recOn=false;setMic(false);$('#micHint').textContent='Microphone access was blocked. Allow it in your browser settings, or paste a transcript.'}};
+ rec.onend=()=>{if(recOn){try{rec.start()}catch(e){}}else setMic(false)};
+ try{rec.start();recOn=true;setMic(true)}catch(e){$('#micHint').textContent='Recording could not start in this browser.'}
+};
+
+// analysis (demo)
+const emptyOut=`<div class="empty"><h3 style="font-size:20px;color:var(--ink);margin-bottom:6px">The analysed record appears here</h3>Tap <b>Load sample meeting</b>, then <b>Analyse meeting</b>, to see a full example.</div>`;
+$('#out').innerHTML=emptyOut;
+$('#go').onclick=()=>{
+ const t=$('#tx').value.trim();
+ if(t.includes('Thabo Mokoena')&&t.includes('aftercare')){
+  $('#go').disabled=true;$('#go').textContent='Analysing…';$('#out').innerHTML='<div class="card prog"><b>Reading the meeting…</b></div>';
+  setTimeout(()=>{$('#go').disabled=false;$('#go').textContent='Analyse meeting';$('#out').innerHTML='<p class="note">Demo: this is a prepared analysis of the sample meeting. In the pilot, any meeting is analysed live by AI.</p>'+record(meetings.find(m=>m.id==='demo1')||DEMO);$('#out').scrollIntoView({behavior:'smooth',block:'start'})},900);
+  return}
+ $('#out').innerHTML=`<div class="card"><h3 style="font-size:20px;margin-bottom:8px">Live analysis is part of the pilot</h3><p style="margin:0 0 10px">This demo doesn't send meetings to an AI service, so it can only show the analysis of the sample meeting. Your transcript stays in this browser.</p><div class="bar"><button id="loadS">Load sample meeting</button><button id="cpT">Copy my transcript</button><span class="hint" id="cpTm"></span></div></div>`;
+ $('#loadS').onclick=()=>$('#demo').click();
+ $('#cpT').onclick=()=>navigator.clipboard.writeText(t).then(()=>$('#cpTm').textContent='Copied.',()=>$('#cpTm').textContent='Copy blocked: select the text instead.');
+};
+
+function record(m){const a=m.a||{},L=x=>Array.isArray(x)?x:[];
+ const sec=(t,n,body)=>`<div class="sec"><h3>${t}${n!=null?` <span class="n">${n}</span>`:''}</h3>${body}</div>`;
+ const none='<p class="hint">None raised.</p>';
+ const dec=L(a.decisions),act=L(a.actions),lc=L(a.learner_concerns),pf=L(a.policy_flags),un=L(a.unresolved),tn=a.tone||{};
+ return `<article class="rec">
+ <div class="hd"><div><h2>${esc(m.title)}</h2><p>${esc(m.type)} · ${esc(m.date)}${m.people?' · '+esc(m.people):''}</p></div><span class="stamp">ANALYSED</span></div>
+ ${sec('Summary',null,`<p style="margin:0">${esc(a.summary)}</p>`)}
+ ${sec('Decisions',dec.length,dec.length?`<ul>${dec.map(d=>`<li>${esc(d.decision)} <span class="hint">(${esc(d.by)})</span>${d.evidence?`<div class="ev">“${esc(d.evidence)}”</div>`:''}</li>`).join('')}</ul>`:none)}
+ ${sec('Action items',act.length,act.length?`<div class="scroll"><table class="stack"><thead><tr><th>Action</th><th>Owner</th><th>Due</th><th>Priority</th></tr></thead><tbody>${act.map(x=>`<tr><td>${esc(x.task)}</td><td>${esc(x.owner)}</td><td style="white-space:nowrap">${esc(x.due)}</td><td><span class="sev ${esc(x.priority)}">${esc(x.priority)}</span></td></tr>`).join('')}</tbody></table></div>`:none)}
+ ${sec('Learner concerns',lc.length,lc.length?lc.map(c=>`<div class="flag"><b>${esc(c.learner)}</b> · ${esc(c.category)} <span class="sev ${esc(c.severity)}">${esc(c.severity)}</span><div>${esc(c.concern)}</div><div class="hint"><b>Next step:</b> ${esc(c.follow_up)}</div></div>`).join(''):none)}
+ ${sec('Policy and compliance flags',pf.length,pf.length?pf.map(f=>`<div class="flag"><b>${esc(f.issue)}</b> <span class="sev ${esc(f.severity)}">${esc(f.severity)}</span><div class="hint">${esc(f.policy)}</div><div>${esc(f.recommendation)}</div></div>`).join(''):none)}
+ ${sec('Unresolved issues',un.length,un.length?`<ul>${un.map(u=>`<li>${esc(u.item)}<div class="hint">${esc(u.why)}</div></li>`).join('')}</ul>`:none)}
+ ${sec('Tone and participation',null,`<p style="margin:0 0 6px"><b>${esc(tn.overall)}</b></p>${L(tn.tensions).length?`<ul>${L(tn.tensions).map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:''}<p class="hint">${esc(tn.participation)}</p>`)}
+ ${sec('Draft minutes',null,`<div class="bar" style="margin:0 0 10px"><button class="cp">Copy minutes</button><span class="hint cpm"></span></div><pre class="min">${esc(a.minutes)}</pre>`)}
+ <div class="sec"><p class="hint" style="margin:0">AI analysis is a draft. A person checks it against the recording before minutes are signed or anyone acts on a learner concern.</p></div>
+ </article>`}
+document.addEventListener('click',e=>{const b=e.target.closest('.cp');if(!b)return;const n=b.parentNode.querySelector('.cpm');const txt=b.closest('.rec').querySelector('pre.min').textContent;
+ navigator.clipboard.writeText(txt).then(()=>n.textContent='Copied.',()=>n.textContent='Copy blocked: select the text instead.')});
+
+// saved + tracker
+function badges(){$('#nSaved').textContent=meetings.length?'('+meetings.length+')':'';const o=allActs().filter(x=>!x.done).length;$('#nOpen').textContent=o?'('+o+')':''}
+function renderList(){const q=$('#q').value.toLowerCase();const ms=meetings.filter(m=>!q||JSON.stringify([m.title,m.type,m.people,m.a]).toLowerCase().includes(q));
+ $('#list').innerHTML=ms.length?ms.map(m=>`<div class="mt"><div><b>${esc(m.title)}</b><br><span>${esc(m.type)} · ${esc(m.date)} · ${(m.a.actions||[]).length} actions · ${(m.a.learner_concerns||[]).length} learner concerns</span></div><button data-open="${esc(m.id)}">Open</button></div>`).join(''):'<div class="empty">No saved meetings.</div>'}
+$('#q').oninput=renderList;
+$('#list').onclick=e=>{const b=e.target.closest('[data-open]');if(!b)return;const m=meetings.find(x=>x.id===b.dataset.open);if(!m)return;$('#savedOut').innerHTML=record(m);$('#savedOut').scrollIntoView({behavior:'smooth'})};
+function allActs(){const r=[];meetings.forEach(m=>(m.a.actions||[]).forEach((a,i)=>r.push({...a,i,mid:m.id,mt:m.title,md:m.date})));return r}
+function renderTrack(){const all=allActs(),t=today();
+ const owners=[...new Set(all.map(a=>a.owner).filter(Boolean))].sort();const sel=$('#fOwner'),cur=sel.value;
+ sel.innerHTML='<option value="">All owners</option>'+owners.map(o=>`<option ${o===cur?'selected':''}>${esc(o)}</option>`).join('');
+ const key=d=>/^\d{4}-/.test(d)?d:'9';
+ const rows=all.filter(a=>(!cur||a.owner===cur)&&($('#fDone').checked||!a.done)).sort((a,b)=>(a.done-b.done)||(key(a.due)>key(b.due)?1:-1));
+ $('#tt tbody').innerHTML=rows.length?rows.map(a=>{const od=!a.done&&/^\d{4}-\d\d-\d\d$/.test(a.due)&&a.due<t;return `<tr class="${a.done?'done':''}"><td class="tk"><input type="checkbox" aria-label="Done" data-m="${esc(a.mid)}" data-i="${a.i}" ${a.done?'checked':''}></td><td>${esc(a.task)} ${a.priority==='high'?'<span class="sev high">high</span>':''}</td><td>${esc(a.owner)}</td><td style="white-space:nowrap${od?';color:var(--warn);font-weight:700':''}">${esc(a.due)}${od?' · overdue':''}</td><td>${esc(a.mt)}<div class="hint">${esc(a.md)}</div></td></tr>`}).join(''):'<tr><td colspan="5"><div class="empty">Nothing open.</div></td></tr>'}
+$('#fOwner').onchange=renderTrack;$('#fDone').onchange=renderTrack;
+$('#tt').addEventListener('change',e=>{const c=e.target;if(!c.dataset.m)return;const m=meetings.find(x=>x.id===c.dataset.m);if(!m)return;m.a.actions[+c.dataset.i].done=c.checked;persist();renderTrack()});
+$('#dbHint').textContent='Demo: ticks are remembered in this browser only.';
+
+// mark speakers preview
+function renderMark(){const ps=DEMO.people.split(',').map(s=>s.trim());$('#mBtns').innerHTML=ps.map((p,i)=>`<button data-p="${esc(p)}" aria-pressed="${i===0}">${esc(p)}</button>`).join('')}
+$('#mBtns').onclick=e=>{const b=e.target.closest('button');if(!b)return;$$('#mBtns button').forEach(x=>x.setAttribute('aria-pressed',x===b))};
+badges();
+}
+</script>
+</body>
+</html>
